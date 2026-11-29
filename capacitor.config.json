@@ -4,7 +4,7 @@
   "webDir": "www",
   "server": { "androidScheme": "https" },
   "plugins": {
-    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["google"] },
+    "FirebaseAuthentication": { "skipNativeAuth": true, "providers": ["google.com"] },
     "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] }
   }
 }
