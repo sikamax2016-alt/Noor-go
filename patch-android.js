@@ -1,6 +1,7 @@
 // بيجهّز مشروع أندرويد المتولّد: الصلاحيات + توقيع الإصدار (لو متغيرات KS_* موجودة)
 const fs = require('fs');
 const mf = 'android/app/src/main/AndroidManifest.xml';
+const cf = 'android/app/src/main/assets/capacitor.config.json';
 let m = fs.readFileSync(mf, 'utf8');
 const perms = ['INTERNET','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','ACCESS_BACKGROUND_LOCATION','FOREGROUND_SERVICE','FOREGROUND_SERVICE_LOCATION','POST_NOTIFICATIONS','VIBRATE'];
 for (const p of perms) {
@@ -17,6 +18,14 @@ if (!m.includes('android.host="noor-go-61c2a.firebaseapp.com"') && !m.includes('
   m = m.replace('        </activity>', `\n${linkFilter}\n        </activity>`);
 }
 fs.writeFileSync(mf, m);
+if (fs.existsSync(cf)) {
+  const config = JSON.parse(fs.readFileSync(cf, 'utf8'));
+  config.plugins = config.plugins || {};
+  config.plugins.FirebaseAuthentication = config.plugins.FirebaseAuthentication || {};
+  config.plugins.FirebaseAuthentication.skipNativeAuth = true;
+  config.plugins.FirebaseAuthentication.providers = ['google.com'];
+  fs.writeFileSync(cf, JSON.stringify(config, null, 2));
+}
 if (process.env.KS_FILE) {
   const gf = 'android/app/build.gradle';
   let g = fs.readFileSync(gf, 'utf8');
