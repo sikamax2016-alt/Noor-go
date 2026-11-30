@@ -4,7 +4,7 @@ var RM={accepted:'الكابتن قبل طلبك وجاي ليك',arrived:'ال�
 R.note=function(t){S.nl=S.nl||[];S.nl.unshift({t:t,at:new Date().toLocaleTimeString(S.lang==='ar'?'ar-EG':'en-US',{hour:'2-digit',minute:'2-digit'})});try{if(navigator.vibrate)navigator.vibrate(200)}catch(e){}try{if(S.nt&&window.Notification&&Notification.permission==='granted')new Notification('نور جو',{body:t})}catch(e){}toast(t,t)};
 R.perm=function(){try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}};
 R.pick=function(k){var i=document.createElement('input');i.type='file';i.accept='image/*,application/pdf';i.onchange=function(){var f=i.files&&i.files[0];if(!f)return;NG.uploadDoc(KN[k],f).then(function(){S['u'+k]=1;render();toast('تم الرفع','Uploaded')}).catch(function(){toast('تعذر الرفع (صورة أو PDF حتى 5MB)','Upload failed (image or PDF up to 5MB)')})};i.click()};
-R.on=function(){return !!(window.NG&&NG.on&&NG.user&&NG.user())};
+R.on=function(){return !S.demo&&!!(window.NG&&NG.on&&NG.user&&NG.user())};
 function stop(w){if(w)try{w()}catch(e){}return null}
 R.request=async function(){R.perm();
  if(!S.live||!S.live.lat){S.scr='';render();toast('حدد الوجهة بالبحث أو الخريطة','Pick the destination by search or map');return}
