@@ -101,16 +101,22 @@ var $=function(i){return document.getElementById(i)},c=function(a,e){return S.la
 var esc=function(t){return String(t).replace(/[&<>"']/g,function(h){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[h]})},PU=[30.0626,31.3219],lastG=0,gcache={};
 function frn(){return S.from?S.from.name:c('123 شارع السوق','123 Market St')}
 function fromBox(){return '<div class="lbl">'+c('من','From')+'</div><div class="sr"><input class="in" id="fq" placeholder="'+c('ابحث عن نقطة الانطلاق','Search pickup point')+'" value="'+esc(S.fq||'')+'"><button class="pill" data-a="fs">'+c('بحث','Search')+'</button></div><div class="sr"><button class="gh" data-a="gps" data-k="f">📍 '+c('موقعي الحالي','My location')+'</button><button class="gh" data-a="map" data-k="f">🗺 '+c('حدد على الخريطة','Pin on map')+'</button></div><p class="sub">'+c('الانطلاق: ','Pickup: ')+esc(frn())+(S.from?' <button class="gh" style="padding:4px 10px;font-size:12px" data-a="fr">'+c('الافتراضي','Default')+'</button>':'')+'</p>'+(S.fres||[]).map(function(r,i){return '<button class="li" data-a="fp" data-k="'+i+'"><span class="ic">🟢</span><div><b>'+esc(r.n)+'</b></div></button>'}).join('')}
+function netFetch(u,ms){var ac=window.AbortController?new AbortController():null,t=setTimeout(function(){if(ac)ac.abort()},ms||10000);return fetch(u,ac?{signal:ac.signal}:{}).then(function(r){clearTimeout(t);if(!r.ok)throw new Error('http-'+r.status);return r})['catch'](function(e){clearTimeout(t);throw e})}
+function localPlaces(q){var x=q.toLowerCase(),all=[['المحطة','Station',26.5591,31.6959],['ميدان الثقافة','Culture Square',26.5565,31.6947],['جامعة سوهاج','Sohag University',26.5003,31.6968],['محطة قطار سوهاج','Sohag Railway Station',26.5582,31.6965],['سوهاج','Sohag',26.5569,31.6948]];return all.filter(function(p){return p[0].toLowerCase().indexOf(x)>=0||p[1].toLowerCase().indexOf(x)>=0}).map(function(p){return{n:c(p[0],p[1]),lat:p[2],lon:p[3]}})}
 async function gsearch(f){var k=f==='f'?'fq':'q',rk=f==='f'?'fres':'res',q=(S[k]||'').trim();if(q.length<3){toast('اكتب 3 حروف على الأقل','Type at least 3 characters');return}
  if(gcache[q]){S[rk]=gcache[q];render();return}
- S.busy=1;render();
+ S.busy=1;S[rk]=[];render();
  try{var w=1100-(Date.now()-lastG);if(w>0)await new Promise(function(r){setTimeout(r,w)});lastG=Date.now();
-  var r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=eg&accept-language=ar&q='+encodeURIComponent(q));
-  if(!r.ok)throw 0;var a=await r.json();S[rk]=gcache[q]=a.map(function(x){return{n:x.display_name,lat:+x.lat,lon:+x.lon}});
-  if(!S[rk].length)toast('ملقيناش المكان ده','No results found')}
- catch(e){toast('البحث محتاج نت، ومش بيشتغل جوه معاينة claude','Search needs internet (not available inside the Claude preview)')}
+  var base='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=eg&accept-language=ar&q='+encodeURIComponent(q),a=[];
+  try{a=await netFetch(base,9000).then(function(r){return r.json()})}catch(primary){
+   var alt='https://photon.komoot.io/api/?limit=5&lang=ar&q='+encodeURIComponent(q);
+   try{var gj=await netFetch(alt,9000).then(function(r){return r.json()});a=(gj.features||[]).map(function(x){var p=x.properties||{},g=x.geometry||{};return{display_name:[p.name,p.city,p.state].filter(Boolean).join('، '),lat:g.coordinates&&g.coordinates[1],lon:g.coordinates&&g.coordinates[0]}})}catch(secondary){a=[]}
+  }
+  S[rk]=gcache[q]=a.filter(function(x){return isFinite(+x.lat)&&isFinite(+x.lon)}).map(function(x){return{n:x.display_name||((+x.lat).toFixed(5)+', '+(+x.lon).toFixed(5)),lat:+x.lat,lon:+x.lon}});
+  if(!S[rk].length){S[rk]=localPlaces(q);if(S[rk].length)toast('نتائج محفوظة على الجهاز','Showing built-in results');else toast('ملقيناش المكان ده أو مفيش اتصال','No results or connection')}
+ }catch(e){S[rk]=localPlaces(q);toast(S[rk].length?'نتائج محفوظة على الجهاز':'تعذر البحث، جرّب تفعيل الإنترنت','Search unavailable, check your connection')}
  S.busy=0;render()}
-async function route(a,b){var r=await fetch('https://router.project-osrm.org/route/v1/driving/'+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=false');var d=await r.json();if(!d.routes||!d.routes[0])throw 0;window.RTM=Math.max(1,Math.round(d.routes[0].duration/60));return Math.round(d.routes[0].distance/100)/10}
+async function route(a,b){var u='https://router.project-osrm.org/route/v1/driving/'+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=false',d=await netFetch(u,10000).then(function(r){return r.json()});if(!d.routes||!d.routes[0])throw new Error('route-not-found');window.RTM=Math.max(1,Math.round(d.routes[0].duration/60));return Math.round(d.routes[0].distance/100)/10}
 async function gpick(f,i){var rk=f==='f'?'fres':'res',p=S[rk][i];S.busy=1;render();
  var nx=p.n.split('،')[0].split(',')[0];
  try{
@@ -142,7 +148,7 @@ function mapDraw(){var m=$('mp'),L=$('mpt');if(!m||!L)return;if(TL!==L){TL=L;TC=
 function mapName(){clearTimeout(mnT);var el=$('mpn');if(el)el.textContent=c('جاري تحديد العنوان…','Finding address…');
  mnT=setTimeout(async function(){var lat=MP.lat,lon=MP.lon,nm2='';
   try{var w=1100-(Date.now()-lastG);if(w>0)await new Promise(function(r){setTimeout(r,w)});lastG=Date.now();
-   var r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=ar&zoom=17&lat='+lat+'&lon='+lon);var d=await r.json();
+   var r=await netFetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=ar&zoom=17&lat='+lat+'&lon='+lon,9000);var d=await r.json();
    nm2=(d.display_name||'').split(/[،,]/).slice(0,2).map(function(x){return x.trim()}).join('، ')}catch(e){}
   if(lat!==MP.lat||lon!==MP.lon)return;MP.name=nm2;var e2=$('mpn');if(e2)e2.textContent=nm2||(lat.toFixed(5)+', '+lon.toFixed(5))},600)}
 function openMap(f){S.mapf=f;var o=f==='f'?(S.from||{lat:PU[0],lon:PU[1]}):(S.live&&S.live.lat?S.live:(S.from||{lat:PU[0],lon:PU[1]}));
@@ -168,7 +174,7 @@ async function sendCode(){var p=(S.ph||'').replace(/\s/g,'');if(!/^\+\d{10,15}$/
 async function loginReal(){var v=(S.ot||'').trim();if(!S.sent||v.length<6){toast('ابعت الكود الأول واكتبه','Send the code first, then enter it');return}
  try{var u=await NG.verifyOtp(v);S.uid=u.uid;S.auth=1;render();if(window.RIDES&&RIDES.on())RIDES.boot();if(window.NATIVE)NATIVE.push(NG.saveToken)}catch(e){toast('الكود غلط أو منتهي','Wrong or expired code')}}
 async function sendEmailLink(){var e=(S.em||'').trim();if(!e){toast('اكتب الإيميل الأول','Enter your email first');return}try{await NG.sendEmailLink(e);S.emailSent=1;render();toast('اتبعت لك رابط الدخول على الإيميل','Sign-in link sent to your email')}catch(x){var er=String((x&&(x.code||x.message))||x);toast('تعذر إرسال رابط الإيميل: '+er,'Could not send email link: '+er)}}
-function googleLogin(){toast('جارٍ فتح Google...','Opening Google...');NG.googleSignIn().then(finishAuth).catch(function(e){var er=String((e&&(e.code||e.message))||e);toast('تعذر Google. تقدر تدخل كضيف للمعاينة','Google failed. You can continue as a guest for preview')})}
+function googleLogin(){toast('جارٍ فتح Google...','Opening Google...');NG.googleSignIn().then(finishAuth).catch(function(e){var er=String((e&&(e.code||e.message))||e),msg=er.indexOf('DEVELOPER_ERROR')>=0||er.indexOf('10')>=0?'إعداد Google Android غير مطابق: أضف SHA-1 لشهادة APK في Firebase':er.indexOf('popup')>=0?'افتح Google من متصفح عادي أو استخدم تطبيق Android':'تعذر Google الآن، تأكد من الإنترنت وإعداد Google في Firebase';toast(msg,'Google sign-in failed: '+(er||'unknown error'));console.warn('Noor Go Google sign-in failed',e)})}
 function guestLogin(){S.demo=1;S.uid='guest-'+Date.now();S.auth=1;S.scr='';S.ob=0;render();toast('دخلت وضع المعاينة — لا توجد رحلات حقيقية بدون حساب','Preview mode — real rides need an account')}
 function finishAuth(u){if(!u)return;S.demo=0;S.uid=u.uid;S.auth=1;S.emailSent=0;render();if(window.RIDES&&RIDES.on())RIDES.boot();if(window.NATIVE)NATIVE.push(NG.saveToken)}
 window.addEventListener('noor:auth-complete',function(e){finishAuth(e.detail)});
