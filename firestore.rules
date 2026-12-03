@@ -16,9 +16,9 @@ service cloud.firestore { match /databases/{d}/documents {
     allow update: if uid() == u && resource.data.get('codeHash', null) == null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['codeHash','codeSalt']); }
   match /users/{u} {
     allow read: if signed() && (uid() == u || isStaff());
-    allow create: if uid() == u && request.resource.data.keys().hasOnly(['email','phone','name','createdAt','localOnly','updatedAt']) && (request.resource.data.email != null || request.resource.data.phone != null);
+    allow create: if uid() == u && request.resource.data.keys().hasOnly(['email','phone','name','createdAt','localOnly','updatedAt','avatarUrl']) && (request.resource.data.email != null || request.resource.data.phone != null);
     allow delete: if uid() == u;
-    allow update: if uid() == u && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','phone','email','localOnly','updatedAt','fcmToken']);
+    allow update: if uid() == u && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','phone','email','localOnly','updatedAt','fcmToken','avatarUrl']);
   }
   match /wallets/{u} { allow read: if signed() && (uid() == u || isStaff()); allow write: if isMgr(); }
   match /walletRequests/{r} {
@@ -63,6 +63,15 @@ service cloud.firestore { match /databases/{d}/documents {
         && rideTransition(resource.data.status, request.resource.data.status)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
       (isStaff() && (role() == 'support' || role() == 'dispatcher' || role() == 'manager')));
+  }
+  match /rides/{r}/messages/{m} {
+    allow read: if signed() && (get(/databases/$(d)/documents/rides/$(r)).data.riderId == uid() || get(/databases/$(d)/documents/rides/$(r)).data.driverId == uid() || isStaff());
+    allow create: if signed() && request.resource.data.senderId == uid()
+      && (get(/databases/$(d)/documents/rides/$(r)).data.riderId == uid() || get(/databases/$(d)/documents/rides/$(r)).data.driverId == uid())
+      && request.resource.data.keys().hasOnly(['senderId','text','createdAt'])
+      && request.resource.data.text is string && request.resource.data.text.size() > 0
+      && request.resource.data.text.size() <= 1000;
+    allow update, delete: if false;
   }
   match /auditLog/{l} { allow create: if isStaff(); allow read: if isMgr(); }
 }}

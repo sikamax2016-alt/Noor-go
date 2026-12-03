@@ -4,4 +4,8 @@ service firebase.storage { match /b/{b}/o {
     allow write: if request.auth != null && request.auth.uid == u && request.resource.size < 5 * 1024 * 1024 && request.resource.contentType.matches('image/.*|application/pdf');
     allow read: if request.auth != null && (request.auth.uid == u || firestore.exists(/databases/(default)/documents/staff/$(request.auth.uid)));
   }
+  match /avatars/{u}/{f} {
+    allow write: if request.auth != null && request.auth.uid == u && request.resource.size < 5 * 1024 * 1024 && request.resource.contentType.matches('image/.*');
+    allow read: if request.auth != null;
+  }
 }}

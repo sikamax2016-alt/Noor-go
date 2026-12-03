@@ -1,13 +1,79 @@
 /* Noor Go - طبقة الربط بـ Firebase. تعمل فقط لو firebase-config.js فيه مفاتيح */
 (function(){var C=window.NOOR_FB||{},NG=window.NG={on:!!(C.apiKey&&C.projectId)},A,D,ST,conf;
 if(!NG.on)return;
-function ld(u){return new Promise(function(r,j){var s=document.createElement('script');s.src=u;s.onload=r;s.onerror=j;document.head.appendChild(s)})}
-var B='https://www.gstatic.com/firebasejs/10.12.2/firebase-';
-NG.ready=Promise.race([ld(B+'app-compat.js').then(function(){return Promise.all(['auth','firestore','storage'].map(function(m){return ld(B+m+'-compat.js')}))}).then(function(){firebase.initializeApp(C);A=firebase.auth();D=firebase.firestore();ST=firebase.storage();A.useDeviceLanguage()}),new Promise(function(_,j){setTimeout(function(){j(new Error('firebase-timeout'))},15000)})]).catch(function(e){NG.error=e;throw e});
+var V='10.12.2',B='https://www.gstatic.com/firebasejs/'+V+'/firebase-';
+var CFG=Object.assign({loadTimeout:12000,loadRetries:2,opTimeout:8000,opRetries:2,backoff:[600,1500],authWait:8000},window.NOOR_FB_TUNING||{});
+NG.cfg=CFG;
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function withTimeout(p,ms,code){var t;return Promise.race([p,new Promise(function(_,j){t=setTimeout(function(){var e=new Error(code||'op-timeout');e.code=code||'op-timeout';j(e)},ms)})]).then(function(v){clearTimeout(t);return v},function(e){clearTimeout(t);throw e})}
+/* تحميل سكربت واحد: لو فشل نشيل الـ tag وننضف عشان إعادة المحاولة تشتغل فعلًا */
+function ld(u){return new Promise(function(r,j){var s=document.createElement('script'),done=0,t=setTimeout(function(){fin(new Error('script-timeout'),'firebase-script-timeout')},CFG.loadTimeout);function fin(err,code){if(done)return;done=1;clearTimeout(t);if(err){try{s.remove&&s.remove()}catch(x){}err.code=code||'firebase-script-failed';j(err)}else r()}s.src=u;s.onload=function(){fin()};s.onerror=function(){fin(new Error('script-error'),'firebase-script-failed')};document.head.appendChild(s)})}
+async function ldRetry(u){var n=0;for(;;){try{return await ld(u)}catch(e){if(n>=CFG.loadRetries)throw e;await sleep(CFG.backoff[n]||1500);n++}}}
+var loadP=null;
+function loadSdk(){if(window.firebase&&firebase.firestore&&firebase.auth)return Promise.resolve();if(loadP)return loadP;loadP=ldRetry(B+'app-compat.js').then(function(){return Promise.all(['auth','firestore'].map(function(m){return ldRetry(B+m+'-compat.js')}))}).catch(function(e){loadP=null;throw e});return loadP}
+/* storage بيتحمّل عند الحاجة فقط (رفع مستندات الكابتن) مش وقت التسجيل */
+var stP=null;
+NG.storage=function(){if(ST)return Promise.resolve(ST);if(stP)return stP;stP=ldRetry(B+'storage-compat.js').then(function(){ST=firebase.storage();return ST}).catch(function(e){stP=null;throw e});return stP};
+var initP=null;
+/* init قابل لإعادة المحاولة: لو فشل مرة مش بيفضل فاشل للأبد */
+NG.init=function(){if(initP)return initP;initP=loadSdk().then(function(){if(!firebase.apps.length)firebase.initializeApp(C);A=firebase.auth();D=firebase.firestore();if(!D.__ngSet){try{D.settings({experimentalAutoDetectLongPolling:true,merge:true})}catch(e){}D.__ngSet=1}try{A.useDeviceLanguage()}catch(e){}}).catch(function(e){initP=null;NG.error=e;throw e});return initP};
+NG.ready=NG.init();NG.ready.catch(function(){});
 var TS=function(){return firebase.firestore.FieldValue.serverTimestamp()};
-async function ensureUser(u){var ref=D.collection('users').doc(u.uid),s=await ref.get();if(!s.exists)await ref.set({email:u.email||null,phone:u.phoneNumber||null,name:'',createdAt:TS()});return u}
- NG.localSignIn=async function(p){await NG.ready;var u=A.currentUser;if(!u)u=(await A.signInAnonymously()).user;if(!u)throw new Error('anonymous-user-missing');await ensureUser(u);await D.collection('users').doc(u.uid).set({name:p.name||'',email:p.email||null,phone:p.phone||null,localOnly:true,updatedAt:TS()},{merge:true});return u};
+/* انتظار أول حالة للمصادقة: currentUser ممكن يبقى null لحد ما Firebase يرجّع الجلسة المحفوظة */
+var authP=null;
+function authReady(){if(authP)return authP;authP=withTimeout(new Promise(function(res,rej){var un=A.onAuthStateChanged(function(u){un();res(u)},function(e){un();rej(e)})}),CFG.authWait,'auth-state-timeout').catch(function(e){authP=null;throw e});return authP}
+/* تصنيف الأخطاء: retryable لمشاكل الشبكة المؤقتة فقط */
+var NET_AUTH={'auth/network-request-failed':1,'auth/timeout':1,'auth/internal-error':0};
+var NET_FS={'unavailable':1,'deadline-exceeded':1,'aborted':1};
+NG.classify=function(e){var c=String((e&&e.code)||'').replace(/^firestore\//,''),m=String((e&&e.message)||'');
+ if(c==='firebase-script-failed'||c==='firebase-script-timeout'||c==='op-timeout'||c==='auth-state-timeout'||c==='offline'||NET_AUTH[c]||NET_FS[c])return{kind:'network',retryable:c!=='offline',code:c};
+ if(c==='auth/operation-not-allowed'||c==='auth/admin-restricted-operation')return{kind:'config',retryable:false,code:c,hint:'anon-disabled'};
+ if(c==='auth/invalid-api-key'||c==='auth/api-key-not-valid.-please-pass-a-valid-api-key.'||/api[-_ ]key/i.test(c+m)||/referer|referrer/i.test(m))return{kind:'config',retryable:false,code:c,hint:'api-key'};
+ if(c==='auth/too-many-requests')return{kind:'auth',retryable:false,code:c,hint:'too-many'};
+ if(c==='auth/user-disabled')return{kind:'auth',retryable:false,code:c,hint:'disabled'};
+ if(c==='permission-denied')return{kind:'permission',retryable:false,code:c};
+ if(c==='resource-exhausted')return{kind:'quota',retryable:false,code:c};
+ return{kind:'unknown',retryable:false,code:c||'unknown'}};
+/* رسالة مفهومة + السبب الحقيقي (الكود) ظاهر دايمًا */
+NG.explain=function(e){var k=NG.classify(e),code=k.code,ar,en;
+ if(k.kind==='network'&&code==='offline'){ar='مفيش اتصال بالإنترنت. اتصل بالشبكة وحاول تاني.';en='No internet connection. Connect and try again.'}
+ else if(k.kind==='network'){ar='الاتصال بالسيرفر ضعيف أو اتقطع. حاول تاني.';en='The connection is weak or dropped. Try again.'}
+ else if(k.hint==='anon-disabled'){ar='تسجيل الدخول المجهول (Anonymous) غير مفعّل في Firebase. فعّله من Authentication > Sign-in method.';en='Anonymous sign-in is not enabled in Firebase (Authentication > Sign-in method).'}
+ else if(k.hint==='api-key'){ar='مفتاح Firebase غير صالح أو مقيّد. راجع قيود الـ API key في Google Cloud.';en='The Firebase API key is invalid or restricted. Check API key restrictions.'}
+ else if(k.hint==='too-many'){ar='محاولات كتير من الجهاز ده. استنى شوية وحاول تاني.';en='Too many attempts from this device. Wait a bit and retry.'}
+ else if(k.hint==='disabled'){ar='الحساب موقوف.';en='This account is disabled.'}
+ else if(k.kind==='permission'){ar='قواعد Firestore رفضت الحفظ (permission-denied). راجع نشر firestore.rules.';en='Firestore rules rejected the write (permission-denied). Check the deployed rules.'}
+ else if(k.kind==='quota'){ar='تجاوز حد الاستخدام في Firebase.';en='Firebase quota exceeded.'}
+ else{ar='حصل خطأ غير متوقع.';en='Unexpected error.'}
+ return{ar:ar+' ['+code+']',en:en+' ['+code+']',kind:k.kind,code:code,retryable:k.retryable}};
+function wrapErr(e,attempts){if(e&&e.__ng)return e;var k=NG.classify(e),w=new Error((e&&e.message)||k.code);w.__ng=1;w.code=k.code;w.kind=k.kind;w.retryable=k.retryable;w.attempts=attempts||1;w.cause=e;return w}
+/* retry محدود: بس لو الخطأ network مؤقت. onTry بيبلّغ الواجهة برقم المحاولة */
+async function retrying(fn,onTry){var n=0,last;for(;;){n++;if(onTry)try{onTry(n,CFG.opRetries+1)}catch(x){}try{return await fn()}catch(e){last=e;var k=NG.classify(e);if(!k.retryable||n>CFG.opRetries)throw wrapErr(e,n);await sleep(CFG.backoff[n-1]||1500)}}}
+function offlineErr(){var e=new Error('offline');e.code='offline';return e}
+async function ensureUserDoc(u,p,force){var ref=D.collection('users').doc(u.uid),s=await withTimeout(ref.get(),CFG.opTimeout);
+ if(!s.exists){await withTimeout(ref.set({name:p.name||'',email:p.email||null,phone:p.phone||null,localOnly:true,createdAt:TS(),updatedAt:TS()}),CFG.opTimeout);return 'created'}
+ var d=s.data()||{};if(force||d.name!==p.name||d.phone!==p.phone||d.email!==p.email){await withTimeout(ref.update({name:p.name||'',email:p.email||null,phone:p.phone||null,localOnly:true,updatedAt:TS()}),CFG.opTimeout);return 'updated'}
+ return 'same'}
+/* قفل واحد (single-flight): التسجيل اليدوي واستعادة الجلسة ما يشتغلوش مع بعض */
+var lock=null,lockKind=null;
+NG.busy=function(){return lockKind};
+function exclusive(kind,fn){if(lock){var e=new Error('busy:'+lockKind);e.code='busy';e.__ng=1;e.kind='busy';e.retryable=false;return Promise.reject(e)}lockKind=kind;lock=Promise.resolve().then(fn).then(function(v){lock=null;lockKind=null;return v},function(e){lock=null;lockKind=null;throw e});return lock}
+async function signInOnce(){await withTimeout(NG.init(),CFG.loadTimeout*(CFG.loadRetries+1)+4000,'firebase-script-timeout');var u=await authReady();if(!u){u=(await withTimeout(A.signInAnonymously(),CFG.opTimeout)).user}if(!u)throw new Error('anonymous-user-missing');return u}
+/* تسجيل يدوي: بيرجع user بعد نجاح Firebase + Firestore بس */
+NG.register=function(p,opt){opt=opt||{};return exclusive('register',function(){if(typeof navigator!=='undefined'&&navigator.onLine===false)throw wrapErr(offlineErr());
+ return retrying(async function(){var u=await signInOnce();await ensureUserDoc(u,p,true);return u},opt.onTry)})};
+/* استعادة: لو فيه جلسة Firebase محفوظة بنفس الـ uid نفتح فورًا من غير ما نكتب في Firestore */
+NG.restore=function(p,opt){opt=opt||{};return exclusive('restore',function(){
+ return retrying(async function(){await withTimeout(NG.init(),CFG.loadTimeout*(CFG.loadRetries+1)+4000,'firebase-script-timeout');var u=await authReady();
+  if(u&&p.synced===true&&p.uid===u.uid)return{user:u,fast:true};
+  if(typeof navigator!=='undefined'&&navigator.onLine===false)throw offlineErr();
+  if(!u)u=await signInOnce();await ensureUserDoc(u,p,false);return{user:u,fast:false}},opt.onTry)})};
+/* توافق قديم: نفس الاسم لكن عن طريق register */
+NG.localSignIn=function(p){return NG.register(p)};
 NG.saveToken=function(t){return D.collection('users').doc(A.currentUser.uid).update({fcmToken:t}).catch(function(){})};
+	NG.sendMessage=function(rideId,text){var u=A&&A.currentUser;if(!u||!rideId||!String(text||'').trim())return Promise.reject(new Error('message-invalid'));return D.collection('rides').doc(rideId).collection('messages').add({senderId:u.uid,text:String(text).trim().slice(0,1000),createdAt:TS()})};
+	NG.watchMessages=function(rideId,cb){if(!rideId)return function(){};return D.collection('rides').doc(rideId).collection('messages').orderBy('createdAt','asc').onSnapshot(function(q){cb(q.docs.map(function(x){return Object.assign({id:x.id},x.data())}))},function(e){cb([])})};
+	NG.uploadAvatar=async function(file){var u=A&&A.currentUser;if(!u||!file)throw new Error('avatar-invalid');if(!/^image\//.test(file.type||''))throw new Error('avatar-type');if(file.size>5*1024*1024)throw new Error('avatar-size');var st=await NG.storage(),r=st.ref('avatars/'+u.uid+'/profile');await r.put(file,{contentType:file.type});var url=await r.getDownloadURL();await D.collection('users').doc(u.uid).set({avatarUrl:url,updatedAt:TS()},{merge:true});return url};
 NG.wallet=function(cb){return D.collection('wallets').doc(A.currentUser.uid).onSnapshot(function(s){cb((s.data()||{}).balance||0)},function(){})};
 NG.topup=function(amt,ph){return D.collection('walletRequests').add({uid:A.currentUser.uid,amount:amt,phone:ph,status:'pending',at:TS()})};
 NG.myTopups=function(cb){return D.collection('walletRequests').where('uid','==',A.currentUser.uid).onSnapshot(function(q){cb(q.docs.map(function(d){return d.data()}))},function(){})};
@@ -30,5 +96,5 @@ NG.setStatus=function(id,st){return D.collection('rides').doc(id).update({status
 NG.pushLoc=function(lat,lon,rideId){var l={lat:lat,lon:lon,t:Date.now()},b=D.batch();b.update(D.collection('captains').doc(A.currentUser.uid),{loc:l});if(rideId)b.update(D.collection('rides').doc(rideId),{driverLoc:l});return b.commit()};
 NG.online=function(on){return D.collection('captains').doc(A.currentUser.uid).update({online:!!on})};
 NG.applyCaptain=function(f){return D.collection('captains').doc(A.currentUser.uid).set(Object.assign({status:'pending',online:false,createdAt:TS()},f))};
-NG.uploadDoc=async function(kind,file){var r=ST.ref('captainDocs/'+A.currentUser.uid+'/'+kind);await r.put(file);return r.fullPath};
+NG.uploadDoc=async function(kind,file){var st=await NG.storage(),r=st.ref('captainDocs/'+A.currentUser.uid+'/'+kind);await r.put(file);return r.fullPath};
 })();
