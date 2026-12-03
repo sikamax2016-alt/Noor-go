@@ -4,10 +4,12 @@ const admin = require('firebase-admin');
 admin.initializeApp();
 const db = admin.firestore();
 const MSG = { accepted: 'الكابتن قبل طلبك وجاي ليك', arrived: 'الكابتن وصل', started: 'الرحلة بدأت', completed: 'وصلت بالسلامة' };
-async function send(tokens, body) {
+async function send(tokens, body, title = 'نور جو') {
   tokens = tokens.filter(Boolean);
-  if (!tokens.length) return;
-  await admin.messaging().sendEachForMulticast({ tokens, notification: { title: 'نور جو', body }, android: { priority: 'high' } });
+  for (let i = 0; i < tokens.length; i += 500) {
+    const part = tokens.slice(i, i + 500);
+    if (part.length) await admin.messaging().sendEachForMulticast({ tokens: part, notification: { title, body }, android: { priority: 'high' } });
+  }
 }
 const token = async (uid) => (await db.doc('users/' + uid).get()).get('fcmToken');
 exports.onRideUpdate = onDocumentUpdated('rides/{id}', async (e) => {
@@ -22,4 +24,13 @@ exports.onRideCreate = onDocumentCreated('rides/{id}', async (e) => {
   const toks = [];
   for (const d of q.docs) toks.push(await token(d.id));
   await send(toks, 'طلب رحلة جديد قريب منك');
+});
+
+exports.onAnnouncementCreated = onDocumentCreated('announcements/{id}', async (e) => {
+  const a = e.data.data();
+  let q;
+  if (a.target === 'all') q = await db.collection('users').where('fcmToken', '!=', null).get();
+  else { const d = await db.doc('users/' + a.target).get(); q = d.exists ? { docs: [d] } : { docs: [] }; }
+  const tokens = q.docs.map((d) => d.get('fcmToken')).filter(Boolean);
+  await send(tokens, a.body, a.title);
 });

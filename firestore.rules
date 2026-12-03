@@ -73,5 +73,16 @@ service cloud.firestore { match /databases/{d}/documents {
       && request.resource.data.text.size() <= 1000;
     allow update, delete: if false;
   }
+  match /announcements/{a} {
+    allow read: if signed() && (isStaff() || resource.data.target == 'all' || resource.data.target == uid());
+    allow create: if isStaff() && (role() == 'manager' || role() == 'support')
+      && request.resource.data.keys().hasOnly(['target','title','body','createdBy','createdByEmail','createdAt'])
+      && request.resource.data.createdBy == uid()
+      && request.resource.data.target is string
+      && (request.resource.data.target == 'all' || request.resource.data.target == uid())
+      && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 120
+      && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 2000;
+    allow update, delete: if isMgr();
+  }
   match /auditLog/{l} { allow create: if isStaff(); allow read: if isMgr(); }
 }}

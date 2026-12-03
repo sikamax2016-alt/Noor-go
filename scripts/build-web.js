@@ -13,6 +13,7 @@ const files = [
   'sw.js',
   'firebase-config.js',
   'manifest.webmanifest',
+  'admin.html',
 ];
 
 fs.mkdirSync(path.join(www, 'icons'), { recursive: true });
