@@ -104,7 +104,7 @@ NG.signOut=function(){return A.signOut()};
 NG.requestRide=async function(r){var ref=await D.collection('rides').add(Object.assign({riderId:A.currentUser.uid,status:'requested',createdAt:TS()},r));return ref.id};
 NG.watchRide=function(id,cb){return D.collection('rides').doc(id).onSnapshot(function(s){if(s.exists)cb(Object.assign({id:s.id},s.data()));},function(e){cb(null,e)})};
 NG.cancelRide=function(id,fee){return D.collection('rides').doc(id).update({status:'cancelled',cancelledBy:A.currentUser.uid,cancelFee:fee||0})};
-NG.watchOpen=function(type,cb){return D.collection('rides').where('status','==','requested').where('type','==',type).onSnapshot(function(q){cb(q.docs.map(function(d){return Object.assign({id:d.id},d.data())}))})};
+NG.watchOpen=function(type,cb,onError){return D.collection('rides').where('status','==','requested').limit(100).onSnapshot(function(q){cb(q.docs.map(function(d){return Object.assign({id:d.id},d.data())}).filter(function(r){return !type||r.type===type}))},onError||function(){})};
 NG.accept=function(id){var u=A.currentUser,ref=D.collection('rides').doc(id);return D.runTransaction(async function(t){var s=await t.get(ref);if(s.data().status!=='requested')throw new Error('taken');t.update(ref,{status:'accepted',driverId:u.uid})})};
 NG.setStatus=function(id,st){return D.collection('rides').doc(id).update({status:st})};
 NG.pushLoc=function(lat,lon,rideId,side){var l={lat:lat,lon:lon,t:Date.now()},b=D.batch();if(side==='rider'){if(!rideId)return Promise.resolve();b.update(D.collection('rides').doc(rideId),{riderLoc:l});}else{b.update(D.collection('captains').doc(A.currentUser.uid),{loc:l});if(rideId)b.update(D.collection('rides').doc(rideId),{driverLoc:l});}return b.commit()};
