@@ -59,6 +59,9 @@ service cloud.firestore { match /databases/{d}/documents {
         && resource.data.driverId == uid()
         && request.resource.data.status == resource.data.status
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['driverLoc'])) ||
+	      (resource.data.riderId == uid()
+	        && request.resource.data.status == resource.data.status
+	        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['riderLoc'])) ||
       (isCap()
         && resource.data.driverId == uid()
         && rideTransition(resource.data.status, request.resource.data.status)
