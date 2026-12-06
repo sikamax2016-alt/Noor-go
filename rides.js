@@ -12,7 +12,7 @@ function stopRiderGeo(){if(rideGeo!==null&&navigator.geolocation){navigator.geol
 R.request=async function(){R.perm();
  if(!S.live||!S.live.lat){S.scr='';render();toast('حدد الوجهة بالبحث أو الخريطة','Pick the destination by search or map');return}
  var f=S.from||{name:frn(),lat:PU[0],lon:PU[1]};
- try{if(S.promo&&NG.redeem)await NG.redeem(S.promo.code);var id=await NG.requestRide({type:S.sel,from:{name:f.name,lat:f.lat,lon:f.lon},to:{name:S.live.name,lat:S.live.lat,lon:S.live.lon},km:S.live.km,fare:fare(S.sel)-disc(),discount:disc(),promo:S.promo?S.promo.code:'',riderTag:S.name||('***'+String((NG.user()||{}).phoneNumber||'').slice(-3)),pay:S.pay,payRef:S.vsn||''});
+ try{if(S.promo&&NG.redeem)await NG.redeem(S.promo.code);var id=await NG.requestRide({type:S.sel,from:{name:f.name,lat:f.lat,lon:f.lon},to:{name:S.live.name,lat:S.live.lat,lon:S.live.lon},km:S.live.km,fare:fare(S.sel)-disc(),discount:disc(),promo:S.promo?S.promo.code:'',riderTag:S.name||('***'+String((NG.user()||{}).phoneNumber||'').slice(-3)),pay:S.pay,payRef:S.vsn||'',commissionRate:COMM||0.15,commissionAmount:Math.round((fare(S.sel)-disc())*(COMM||0.15))});
   S.promo=null;S.rid=id;S.ride={status:'requested',from:f,to:S.live,fare:fare(S.sel)};S.scr='ride';
   rw=stop(rw);rw=NG.watchRide(id,function(d){var pv=(S.ride||{}).status;S.ride=d;if(d.status!==pv&&RM[d.status])R.note(RM[d.status]);if(d&&d.from&&d.to)rideRoute(d);if(d.status!=='completed'&&d.status!=='cancelled')startRiderGeo(id);if(d.status==='completed'||d.status==='cancelled'){rw=stop(rw);stopRiderGeo()}render()});startRiderGeo(id);render()}
  catch(e){toast('تعذر إرسال الطلب','Could not send the request')}};
