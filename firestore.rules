@@ -38,7 +38,8 @@ service cloud.firestore { match /databases/{d}/documents {
     allow read: if signed();
     allow create: if uid() == u && request.resource.data.status == 'pending';
     allow delete: if uid() == u;
-    allow update: if (uid() == u && resource.data.status == 'approved' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['online','loc']))
+    allow update: if (uid() == u && resource.data.status == 'pending' && request.resource.data.status == 'pending' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','online','createdAt','name','vehicle','plate']))
+                  || (uid() == u && resource.data.status == 'approved' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['online','loc']))
                   || (isStaff() && (role() == 'reviewer' || role() == 'manager'));
   }
   match /rides/{r} {
